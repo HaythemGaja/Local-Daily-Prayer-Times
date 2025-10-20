@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Islamic Dashboard</title>
+    <!-- PWA Manifest Link (REMOVED) -->
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Configure Tailwind for custom colors/font -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary': '#10b981', // Emerald green
+                        'secondary': '#f3f4f6', // Light gray background
+                        'card-bg': '#ffffff',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom styles for the iframes to ensure they fit well */
+        .iframe-container {
+            /* Now handled mostly by Tailwind w-full and lg:w-auto, but keep flex for centering */
+            width: 100%; 
+            display: flex;
+            justify-content: center;
+        }
+        /* Ensure the body takes full height for centering */
+        body {
+            min-height: 100vh;
+        }
+        /* Style the iframe wrappers to apply padding and shadow consistently */
+        .widget-wrapper {
+            background-color: #ffffff;
+            border-radius: 0.75rem; /* rounded-xl */
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); /* shadow-xl */
+            transition: transform 0.3s ease;
+            overflow: hidden; /* important to contain the iframe */
+        }
+        .widget-wrapper:hover {
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+<body class="bg-secondary flex items-center justify-center font-sans p-4">
+    <div class="w-full max-w-7xl">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-extrabold text-gray-800 mb-2">
+                <span class="text-primary">Islamic</span> Dashboard
+            </h1>
+            <p class="text-lg text-gray-500">
+                Your daily and monthly guide for prayer times and upcoming events.
+            </p>
+        </header>
+
+        <!-- Main Content Area: Responsive Layout for the three widgets (FIXED to always stack in a column) -->
+        <!-- Removed lg:flex-row and changed items-start to items-center to center the widgets when stacked. -->
+        <div class="flex flex-col gap-6 items-center">
+            
+            <!-- 1. Prayer Times Widget (Daily) -->
+            <div class="flex-shrink-0 iframe-container w-full lg:w-auto">
+                <div class="widget-wrapper p-2">
+                    <div class="p-2"> 
+                        <h2 class="text-lg font-bold text-gray-700 mb-2 text-center">Local Daily Prayer Times</h2>
+                    </div>
+                    <!-- The Prayer Times widget is 182px x 358px -->
+                    <iframe title="islamic-prayer-times-daily" 
+                            style="width: 182px; height: 358px; border: 1px solid #ddd; border-radius: 0.5rem;" 
+                            scrolling="no" 
+                            src="https://www.islamicfinder.org/prayer-widget/">
+                    </iframe>
+                </div>
+            </div>
+
+            <!-- 2. Special Islamic Days Widget -->
+            <div class="flex-shrink-0 iframe-container w-full lg:w-auto">
+                <div class="widget-wrapper p-2">
+                    <div class="p-4">
+                        <h2 class="text-xl font-bold text-gray-700 mb-4 text-center">Upcoming Special Days</h2>
+                    </div>
+                    <!-- The Special Days widget is fixed size 240px x 460px -->
+                    <iframe title="special-islamic-days" 
+                            style="width: 240px; height: 460px; border: 1px solid #ddd; border-radius: 0.5rem;" 
+                            scrolling="no" 
+                            src="https://www.islamicfinder.org/specialislamicdays">
+                    </iframe>
+                </div>
+            </div>
+
+            <!-- 3. Monthly Prayer Times Widget (NEW DYNAMIC CONTENT) -->
+            <div class="flex-shrink-0 iframe-container w-full">
+                <div class="widget-wrapper p-2 w-full lg:max-w-4xl">
+                    <div class="p-4">
+                        <!-- Updated default title text -->
+                        <h2 class="text-xl font-bold text-gray-700 mb-4 text-center" id="monthly-title">Monthly Prayer Times (Click 'Load Schedule')</h2>
+                                                <!-- Controls for Month and Year Selection -->
+                        <div class="flex flex-wrap justify-center gap-4 mb-4">
+                            <label for="month-select" class="flex items-center space-x-2 text-gray-600 font-medium">
+                                <span>Month:</span>
+                                <select id="month-select" class="p-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"></select>
+                            </label>
+
+                            <label for="year-select" class="flex items-center space-x-2 text-gray-600 font-medium">
+                                <span>Year:</span>
+                                <select id="year-select" class="p-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"></select>
+                            </label>
+                                                        <button id="load-schedule-btn" class="bg-primary text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:bg-emerald-600 transition duration-150">Load Schedule</button>
+                        </div>
+                    </div>
+                    <!-- Monthly Prayer Times Iframe: Height changed to 1200px and scrolling set to 'no' for full view -->
+                    <iframe id="monthly-prayer-iframe" title="monthly-prayer-times-bloomington" 
+                            style="width: 100%; height: 1200px; border: 1px solid #ddd; border-radius: 0.5rem;" 
+                            scrolling="no" 
+                            src="">
+                    </iframe>
+                </div>
+            </div>
+        </div>
+    </div>
+<script>
+    // JavaScript to handle the dynamic month and year selection
+
+    // Month names array for display
+    const MONTH_NAMES = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    ];
+
+    const currentYear = new Date().getFullYear();
+    const currentMonth = new Date().getMonth(); // 0-indexed (0=Jan)
+    const monthSelect = document.getElementById('month-select');
+    const yearSelect = document.getElementById('year-select');
+    const loadButton = document.getElementById('load-schedule-btn');
+    const iframe = document.getElementById('monthly-prayer-iframe');
+    const titleElement = document.getElementById('monthly-title');
+
+    /**
+     * Populates the month and year dropdowns and sets their initial values 
+     * to the current month and year.
+     */
+    function populateDropdowns() {
+        // Populate Months
+        MONTH_NAMES.forEach((name, index) => {
+            const option = document.createElement('option');
+            option.value = index + 1; // API expects 1-indexed month (1-12)
+            option.textContent = name;
+            monthSelect.appendChild(option);
+        });
+
+        // Populate Years (Current year +/- 5 years)
+        for (let year = currentYear - 5; year <= currentYear + 5; year++) {
+            const option = document.createElement('option');
+            option.value = year;
+            option.textContent = year;
+            yearSelect.appendChild(option);
+        }
+
+        // Set initial values to current month and year
+        monthSelect.value = currentMonth + 1;
+        yearSelect.value = currentYear;
+    }
+
+    /**
+     * Constructs and loads the iframe URL based on the selected month and year.
+     */
+    function loadMonthlySchedule() {
+        const selectedMonth = monthSelect.value; // 1-12
+        const selectedYear = yearSelect.value;
+        const monthName = MONTH_NAMES[selectedMonth - 1]; // Get the month name (0-indexed)
+
+        // Base URL for the monthly prayer schedule widget
+        const baseUrl = "https://www.islamicfinder.org/prayer-times/printmonthlyprayer/";
+        
+        // Parameters derived from the selection and fixed values
+        const params = new URLSearchParams({
+            timeInterval: 'month',
+            month: selectedMonth,
+            year: selectedYear,
+            calendarType: 'Gregorian',
+            // Note: Location often defaults to IP or cookie on the widget site
+        });
+        
+        iframe.src = `${baseUrl}?${params.toString()}`;
+        
+        // Update the title to reflect the displayed month and year
+        titleElement.textContent = `Monthly Prayer Times (${monthName} ${selectedYear})`;
+    }
+
+    // PWA Service Worker Registration REMOVED to resolve path error
+
+    // Initialize the dashboard functionality on page load
+    window.onload = function() {
+        populateDropdowns();
+        
+        // Attach event listener to the button to update the schedule
+        loadButton.addEventListener('click', loadMonthlySchedule);
+    }
+</script>
+</body>
+</html>
