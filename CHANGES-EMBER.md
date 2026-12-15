@@ -325,3 +325,121 @@ first-pass F18 declaration remains accurate.
   recomputed this pass, not measured in a browser.
 - Live endpoint checks were header-level (`curl -I`) only; widget content
   and location correctness were not rendered.
+
+## Third targeted pass (Ember, 2026-12-15)
+
+Scope: targeted themes only — clean-checkout buildability, README
+accuracy, prayer-time correctness a user could hit. Pass 1–2 changes were
+read and not redone; the one pass-2 item revisited is its month-handling
+assumption, overturned by live evidence below (T1) and disclosed. No
+files deleted; `service_worker.js` and `manifest.json` untouched this
+pass. `index.html` edits preserved its shipped CRLF line endings
+(verified with `file`). Nothing committed; this tree has no `.git`.
+
+### Fixes applied
+
+- **T1 — Monthly widget showed the wrong month (off by one, every
+  selection).** The page sent the 1-indexed select value as the endpoint
+  `month` parameter, but the live `printmonthlyprayer` endpoint expects a
+  0-indexed month. Evidence (live GETs, 2026-12-15): `month=12&year=2026`
+  returned a “January 2027” table, `month=3&year=2027` returned “April
+  2027”, while `month=11&year=2026` returned December 2026 whose 15th row
+  (Tue, 6 Rajab, Fajr 06:37 AM) matches the daily widget for Dec 15, 2026.
+  Mapping 0=January … 11=December held for every value probed
+  (0, 1, 2, 3, 11, 12), with and without `calendarType`, and December
+  itself rolled into next January at `month=12`. So the default click
+  showed January 2027 times under a “December 2026” heading. Fix (one
+  expression): `loadMonthlySchedule()` now sends
+  `month: selectedMonth - 1`; the select values and heading text are
+  unchanged, and the stale `// API expects 1-indexed month` comment in
+  `populateDropdowns()` was corrected. Post-fix chain verified live:
+  URLs built by the real script (Dec 2026 → `month=11`, Jan 2027 →
+  `month=0`, Mar 2027 → `month=2`) each returned 200 with a table header
+  matching the page title. Edge years in the dropdown (±5) also verified
+  live under the corrected mapping (March 2021 and March 2031).
+- **T2 — No README in the tree.** A clean checkout (and the repo landing
+  page) gave no way to know this is a no-build static site, how to serve
+  it, or how to run the tests. Added `README.md` stating exactly that:
+  serve with any static server (`python3 -m http.server 8000`), the
+  explicit-file `node --test` command, the file list, and the runtime
+  external services (islamicfinder.org widgets, Tailwind Play CDN,
+  placehold.co icons). Every claim in it was verified this pass (serve
+  probe and test runs below).
+
+### Tests
+
+Baseline before any third-pass change: `node --test
+tests/ember.test.mjs tests/second-pass.test.mjs` → **20 + 14 = 34 tests,
+34 pass, 0 fail** (Node v24.21.0); also passes when invoked from outside
+the repo directory (test paths resolve via `import.meta.url`).
+
+New `tests/third-pass.test.mjs` (3 tests), written before the fix:
+pre-fix result **1 pass, 2 fail** (month mapping sent `'1'` where `'0'`
+was required; `README.md` missing). It pins the select→API month
+conversion for January/March/December (boundaries included), the README
+run/test documentation, and that every local file referenced by
+`index.html`, the service-worker registration, and the precache list
+exists in the tree.
+
+One pre-existing pass-2 assertion was corrected with the fix: “monthly
+script builds the widget URL” expected API `month=3` for a March
+selection; it pinned pass 1’s unverified “options are 1–12 for the API”
+assumption, which the live probes above disprove. It now expects
+`month=2`, with a comment citing T1.
+
+Post-fix: `node --test tests/ember.test.mjs tests/second-pass.test.mjs
+tests/third-pass.test.mjs` → **37 tests, 37 pass, 0 fail.**
+`node --check service_worker.js` OK (unchanged). `python3 -m json.tool
+manifest.json` valid (unchanged). Clean-checkout serve probe (shipped
+files only, in-process static server): `/`, `/index.html`,
+`/manifest.json`, `/service_worker.js` all 200 with correct content
+types — before and after the fix. Throwaway probes kept out of the tree:
+`/tmp/pass3_e2e_probe.mjs` (drives the real monthly script) and its
+output `/tmp/pass3_urls.txt`.
+
+### Found, not fixed (mechanism stated)
+
+- **TN1 — Location is inferred by islamicfinder, not chosen on this
+  page (restates pass-1 N2).** All three widgets returned “Anderson,
+  United States” for this machine’s egress IP; the page sends no location
+  parameter. A user whose IP geolocation is wrong (or behind a VPN)
+  therefore sees another place’s times with no way to correct it here.
+  Adding a location picker is a new feature outside the targeted
+  themes; the README now says the widget infers location.
+- **TN2 — Daily and monthly widgets can differ by a minute on the same
+  day.** For Dec 15, 2026 the daily widget showed Sunrise 07:57 AM /
+  Dhuhr 12:39 PM; the monthly table showed 07:58 AM / 12:40 PM (Fajr
+  agreed at 06:37 AM). Both tables come from islamicfinder endpoints;
+  this page computes no times, so there is nothing here to reconcile
+  without replacing the widgets (redesign, out of scope).
+- **Restated, unchanged:** pass-1 N1 (Tailwind Play CDN in production),
+  N5 (third-party placeholder manifest icons; re-verified live this pass:
+  200 `image/svg+xml`), N6 (no-JS empty selects, retained
+  `scrolling="no"`, CRLF endings), and pass-2 SN1/SN2 (unloaded `Inter`
+  name in the font stack; monthly load failure undetectable cross-origin).
+
+### Checked and restated correct (new this pass)
+
+- Daily widget content is sane for today: “Tuesday, Dec 15, 2026 …
+  6th Rajab, 1448h” with all six times; Dec 15, 2026 is a Tuesday.
+- Special-days widget lists future dates with correct weekdays
+  (e.g. Monday, Feb 8, 2027 = 1st Ramadan 1448h).
+- No `X-Frame-Options`/CSP frame restriction on any of the three widget
+  responses (live GET headers); all returned 200.
+- Clean checkout needs no build and no install: the only local files are
+  `index.html`, `manifest.json`, `service_worker.js` (plus tests/docs),
+  and every reference among them resolves (pinned by test).
+
+### Unverified (plainly)
+
+- **Still no browser rendering** (no emulator per instructions, and no
+  headless-browser pass): visual layout, monthly widget fit at its fixed
+  1200px height, Tailwind runtime styling, PWA install prompt, and
+  offline behaviour in a real browser remain unverified. Live checks
+  were HTTP GETs of the widget HTML (headers and table content), not
+  rendered iframes; the month mapping is proven from the returned table
+  headers/rows, not from a screenshot.
+- Tests were run only on Node v24.21.0 on this machine; other Node
+  versions (the headers claim ≥18) were not exercised.
+- Whether islamicfinder’s location inference is correct for any given
+  user was not (and cannot be) verified from here.

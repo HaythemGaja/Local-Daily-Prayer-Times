@@ -164,7 +164,7 @@
         // Populate Months
         MONTH_NAMES.forEach((name, index) => {
             const option = document.createElement('option');
-            option.value = index + 1; // API expects 1-indexed month (1-12)
+            option.value = index + 1; // 1-indexed for display; converted to the API's 0-indexed month in loadMonthlySchedule()
             option.textContent = name;
             monthSelect.appendChild(option);
         });
@@ -199,7 +199,8 @@
         // Parameters derived from the selection and fixed values
         const params = new URLSearchParams({
             timeInterval: 'month',
-            month: selectedMonth,
+            // The endpoint expects a 0-indexed month (0=January ... 11=December).
+            month: selectedMonth - 1,
             year: selectedYear,
             calendarType: 'Gregorian',
             // Note: Location often defaults to IP or cookie on the widget site

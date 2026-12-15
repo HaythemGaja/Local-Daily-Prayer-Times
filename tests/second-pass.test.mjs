@@ -204,7 +204,8 @@ test('monthly script builds the widget URL and title on click', () => {
   byId['load-schedule-btn'].listeners.click();
   const url = new URL(byId['monthly-prayer-iframe'].src);
   assert.equal(url.origin + url.pathname, 'https://www.islamicfinder.org/prayer-times/printmonthlyprayer/');
-  assert.equal(url.searchParams.get('month'), '3');
+  // Endpoint month is 0-indexed (pass 3, live-verified): select March (3) -> API month=2.
+  assert.equal(url.searchParams.get('month'), '2');
   assert.equal(url.searchParams.get('year'), '2027');
   assert.equal(url.searchParams.get('timeInterval'), 'month');
   assert.equal(url.searchParams.get('calendarType'), 'Gregorian');
