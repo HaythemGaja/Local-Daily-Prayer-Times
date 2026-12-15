@@ -1,38 +1,70 @@
 // Basic Service Worker for PWA installation and offline capability
-const CACHE_NAME = 'islamic-dashboard-cache-v1';
+const CACHE_NAME = 'islamic-dashboard-cache-v2';
+// Same-origin shell only, resolved relative to this worker's scope so the
+// precache also works when the page is served from a subpath (e.g. GitHub
+// Pages project sites). Cross-origin resources (Tailwind CDN script and the
+// islamicfinder iframes) are deliberately not precached: one failed
+// cross-origin fetch must never void the whole shell cache.
 const urlsToCache = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  'https://cdn.tailwindcss.com'
-  // Note: We cannot cache the content of the external iframes (islamicfinder.org)
+  './',
+  './index.html',
+  './manifest.json'
 ];
 
 self.addEventListener('install', (event) => {
-  // Perform install steps
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => {
-        console.log('Opened cache');
-        // Cache core shell files
-        return cache.addAll(urlsToCache).catch(err => {
-            console.error('Failed to cache resources:', err);
+      .then((cache) => Promise.allSettled(urlsToCache.map((url) => cache.add(url))))
+      .then((results) => {
+        results.forEach((result, index) => {
+          if (result.status === 'rejected') {
+            console.error('Failed to cache:', urlsToCache[index], result.reason);
+          }
         });
       })
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  const isNavigation = request.mode === 'navigate';
   event.respondWith(
-    caches.match(event.request)
-      .then((response) => {
-        // Cache hit - return response
-        if (response) {
-          return response;
-        }
-        // No cache hit - fetch from network
-        return fetch(event.request);
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      if (!isNavigation) {
+        const cached = await cache.match(request);
+        if (cached) return cached;
       }
-    )
+      try {
+        const response = await fetch(request);
+        if (response.ok && url.origin === self.location.origin) {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch (err) {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        if (isNavigation && request.destination === 'document') {
+          const shell = await cache.match('./index.html');
+          if (shell) return shell;
+        }
+        throw err;
+      }
+    })()
   );
 });
