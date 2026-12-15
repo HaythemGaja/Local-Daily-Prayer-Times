@@ -53,7 +53,13 @@ self.addEventListener('fetch', (event) => {
       try {
         const response = await fetch(request);
         if (response.ok && url.origin === self.location.origin) {
-          await cache.put(request, response.clone());
+          // Caching must never break a successful network response: e.g.
+          // Cache.put rejects responses with `Vary: *`.
+          try {
+            await cache.put(request, response.clone());
+          } catch (putErr) {
+            console.error('Failed to cache response:', request.url, putErr);
+          }
         }
         return response;
       } catch (err) {

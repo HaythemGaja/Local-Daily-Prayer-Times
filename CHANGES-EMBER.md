@@ -189,3 +189,139 @@ test, plus parse checks for both inline scripts and the worker:
   header level, not by rendering.
 - Contrast ratios are computed values (WCAG formula), not measured with a
   browser or assistive technology.
+
+## Second fresh-eyes pass (Ember, 2026-12-15)
+
+Scope: re-read the post-first-pass tree as if new. First-pass fixes were not
+redone; the only first-pass item revisited is N4 (contrast), completed below
+under the brief's allowance for visibility changes — disclosed here rather
+than silently. No files were deleted. `manifest.json` is untouched this
+pass. `index.html` edits preserved its shipped CRLF line endings (verified
+with `file` after editing). Nothing was committed; this tree has no `.git`.
+
+### Fixes applied
+
+- **S1 — Awaited `cache.put()` could reject a successful fetch.**
+  In `service_worker.js` the runtime-caching `await cache.put(...)` sat
+  inside the same `try` as `fetch(request)`. Per the Cache API spec,
+  `put()` rejects responses carrying `Vary: *`, so one such same-origin
+  response turned a successful network load into a `respondWith` rejection
+  (user-visible network error). Reproduced before fixing by running the
+  real worker in a Node `vm` against fake Cache/fetch host APIs: the fetch
+  promise rejected with the put error. `put()` is now wrapped in its own
+  `try/catch` that logs `Failed to cache response:` and always returns the
+  network response.
+- **S2 — Text contrast failed WCAG AA (completes first-pass N4).** Ratios
+  were recomputed independently this pass (WCAG luminance formula) and
+  matched the first-pass values exactly (2.30:1, 4.39:1, 2.54:1) before
+  fixing. One class each: heading span `text-primary` →
+  `text-emerald-700` (**4.98:1** on `#f3f4f6`, large text needs 3:1);
+  subtitle `text-gray-500` → `text-gray-600` (**6.87:1**, normal text needs
+  4.5:1); button `bg-primary` → `bg-emerald-700` (white text **5.48:1**)
+  with its hover `hover:bg-emerald-600` → `hover:bg-emerald-800`
+  (**7.68:1**) — the old hover shade (3.77:1) would have failed AA during
+  hover once the base state was corrected, so the pair was changed together.
+  The first-pass focus ring (`focus:ring-emerald-600`, 3.77:1 against white)
+  already passes the 3:1 non-text threshold and is unchanged.
+- **S3 — Unguarded Tailwind config threw when the CDN failed.** The inline
+  config script assigned `tailwind.config = {...}` unconditionally; if
+  `https://cdn.tailwindcss.com` failed to load, every page load raised
+  `ReferenceError: tailwind is not defined`. The assignment is now wrapped
+  in `if (window.tailwind) { ... }`. With the synchronous CDN script in
+  `<head>`, behaviour is identical when the CDN loads; when it does not,
+  the page is already unstyled (see N1) and now fails without the error.
+- **S4 — Monthly title update was silent for assistive technology.**
+  `loadMonthlySchedule()` rewrites the `monthly-title` heading via
+  `textContent`, but focus stays on the button and nothing announced the
+  new month/year. The heading now carries `aria-live="polite"`.
+- **S5 — Reduced-motion block missed the button transition.** F17 covered
+  only `.widget-wrapper`. The block now also sets
+  `#load-schedule-btn { transition: none; }`, so the button's
+  `transition duration-150` colour fade is disabled under
+  `prefers-reduced-motion: reduce` as well.
+- **S6 — Favicon data URI carried literal spaces.** Spaces are not valid
+  unencoded in a URI (browsers tolerate them in a quoted attribute, and the
+  decoded SVG was verified well-formed first). All literal spaces in the
+  href are now `%20`; the decoded SVG is byte-identical.
+
+### Tests
+
+Baseline re-run before any second-pass change:
+`node --test tests/ember.test.mjs` → **20 tests, 20 pass, 0 fail**
+(Node v24.21.0), `node --check service_worker.js` OK, manifest JSON valid.
+
+New suite `tests/second-pass.test.mjs` (14 tests) pins S1–S6, including
+behavioural tests that execute the real service worker and the real monthly
+script in a `vm` against fake host objects (throwing `cache.put`, offline
+navigation shell fallback, POST bypass, cross-origin no-cache, month/year
+population and URL building, empty-selection guard):
+
+- `node --test tests/ember.test.mjs tests/second-pass.test.mjs` →
+  **34 tests, 34 pass, 0 fail.**
+- `node --test tests/second-pass.test.mjs` alone → **14 tests, 14 pass.**
+- `node --check service_worker.js` → syntax OK after the S1 edit.
+- `python3 -m json.tool manifest.json` → valid (file unchanged this pass).
+- Throwaway probes used during diagnosis (`/tmp/pass2_probe.py`,
+  `/tmp/pass2_sw_probe.mjs`) were kept out of the tree; the durable
+  versions of their checks live in `tests/second-pass.test.mjs`.
+
+Live header probes repeated this pass (bounded `curl -I`, `--max-time 12`):
+daily widget, special-days URL, and the monthly URL shape the page builds
+all returned **200** with no `X-Frame-Options` or CSP frame restriction in
+the returned headers; the manifest icon URL returned
+`200 image/svg+xml` with `Access-Control-Allow-Origin: *`, so the
+first-pass F18 declaration remains accurate.
+
+### Found, not fixed (mechanism stated)
+
+- **SN1 — `Inter` is named in the font stack but never loaded.** Search of
+  `index.html` finds no webfont `<link>` and no `@font-face`; `Inter` only
+  renders if the visitor happens to have it installed locally, otherwise
+  the stack falls through to `sans-serif` (which is what renders today).
+  Loading Inter for real means a new third-party network dependency —
+  at odds with the offline shell goal (and N1) — while deleting the name
+  would change rendering for users who do have it installed. Owner choice;
+  left as-is.
+- **SN2 — A failed monthly widget load cannot be detected from this page.**
+  The title (and its new `aria-live` announcement, S4) updates on click,
+  before the cross-origin iframe loads. An iframe `load` event also fires
+  for error pages, and the cross-origin document cannot be inspected, so
+  there is no reliable signal here to distinguish "schedule shown" from
+  "widget failed". Detecting it would need widget-side cooperation.
+  Restated as a limitation of the current design; not guessed at.
+- **Restated from the first pass, unchanged:** N1 Tailwind Play CDN in
+  production (same reasoning; S3 only removes the resulting console error
+  when it fails); N2 server-side location inference and fixed frame
+  heights; N3 no guessed `sandbox`/`referrerpolicy`; N5 third-party
+  placeholder icons (re-verified live this pass, above); N6 no-JS empty
+  selects, obsolete `scrolling="no"` retained, CRLF endings preserved.
+
+### Checked and restated correct (new this pass)
+
+- HTML structure parsed independently (Python `html.parser`): balanced
+  tags, no stray or implicitly closed elements, no duplicate ids.
+- First-pass month math and the empty-selection guard now have behavioural
+  coverage (fake-DOM tests above), not only string contracts: 12 options
+  valued 1–12, 11 years (±5), defaults are the current month/year captured
+  once, and an empty month leaves `src` untouched.
+- Service worker behaviours verified by execution: POST bypass,
+  cross-origin responses fetched live and never stored, offline
+  navigation shell fallback — in addition to the S1 fix.
+- Select focus indication: `focus:border-primary` alone is 2.54:1, but it
+  is supplementary — the `focus:ring-emerald-600` ring (3.77:1) carries
+  the indicator and passes the 3:1 non-text requirement. The `gray-300`
+  input border (1.47:1) is not the sole identifier of the selects, which
+  have adjacent text labels and native control rendering.
+
+### Unverified (plainly)
+
+- **Still no browser rendering** (no emulator, per instructions, and no
+  headless-browser pass): visual layout, widget fit, Tailwind runtime
+  styling, screen-reader announcement of the new `aria-live` region, and
+  PWA install/offline behaviour in a real browser remain unverified.
+  The service worker tests use fake Cache/fetch host APIs under Node
+  `vm`, which verify the worker's logic but not real-browser behaviour.
+- Contrast ratios remain computed values (WCAG formula), independently
+  recomputed this pass, not measured in a browser.
+- Live endpoint checks were header-level (`curl -I`) only; widget content
+  and location correctness were not rendered.
