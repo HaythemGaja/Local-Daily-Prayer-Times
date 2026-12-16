@@ -443,3 +443,166 @@ output `/tmp/pass3_urls.txt`.
   versions (the headers claim ≥18) were not exercised.
 - Whether islamicfinder’s location inference is correct for any given
   user was not (and cannot be) verified from here.
+
+## Fourth pass — performance and accessibility (Ember, 2026-12-16)
+
+Scope: NEW themes only — performance and accessibility. Pass 1–3 fixes
+were read and not redone. Bar applied as briefed: only measurable waste
+or unreachable controls, evidence first; an explored candidate that
+evidence refuted was dropped rather than shipped (see the forced-colors
+item under Checked). One fix applied; everything else measured or
+audited and left with its mechanism stated. No files deleted;
+`manifest.json` and `service_worker.js` untouched. The `index.html`
+edit preserved CRLF endings (237 CRLF, 0 LF-only, verified). Nothing
+committed; this tree has no `.git`.
+
+### Fixes applied
+
+- **P4-1 — No connection hints for the two load-time third-party
+  origins.** Every load serially paid DNS + TCP + TLS setup before the
+  first byte from (a) the render-blocking Tailwind script origin and
+  (b) the islamicfinder widget origin, because `<head>` carried no
+  hints. Measured this pass (bounded `curl`, this machine): islamicfinder
+  daily widget DNS 40 ms cold (3 ms warm), TCP connect complete at
+  105 ms, TLS complete at 195 ms, first byte at 269 ms; Tailwind CDN
+  TLS complete at ~83 ms. Added exactly two hints before the Tailwind
+  script tag: `preconnect` to `https://cdn.tailwindcss.com` and to
+  `https://www.islamicfinder.org`, so setup overlaps parsing instead of
+  starting at resource discovery. Both fetches are no-cors (classic
+  script, iframe document), so plain hints without `crossorigin` match.
+  The third origin, `placehold.co`, is deliberately not preconnected:
+  it serves only install-time manifest icons, so a hint would warm a
+  connection most loads never use. Honest magnitude: the saving is the
+  overlap between setup and early parsing (bounded by the handshake
+  times above), not the full handshake on every load — browsers'
+  preload scanner already discovers these resources early in this
+  11 KB document. Cost: +130 bytes, no layout or behaviour change in
+  any mode. This is the only performance item found that clears the
+  bar with a minimal, reversible change; the dominant cost (P4-N1
+  below) needs a build step and was not touched.
+
+### Tests
+
+Baseline before any fourth-pass change: `node --test
+tests/ember.test.mjs tests/second-pass.test.mjs tests/third-pass.test.mjs`
+→ **37 tests, 37 pass, 0 fail** (Node v24.21.0); `node --check
+service_worker.js` OK; manifest JSON valid.
+
+New suite `tests/fourth-pass.test.mjs` (3 tests), written before the
+fix: pre-fix result **1 pass, 2 fail** (both preconnect assertions
+failed; the outline invariant already held). It pins P4-1 (both hints
+present, exactly those two origins, in `<head>` before the blocking
+script) and the forced-colors invariant explained below (no raw
+`outline: none` CSS ships).
+
+Post-fix: `node --test tests/ember.test.mjs tests/second-pass.test.mjs
+tests/third-pass.test.mjs tests/fourth-pass.test.mjs` → **40 tests, 40
+pass, 0 fail.** `node --check service_worker.js` OK (unchanged).
+`python3 -m json.tool manifest.json` valid (unchanged). Serve probe
+(in-process static server, shipped files only): `/`, `/index.html`,
+`/manifest.json`, `/service_worker.js` all 200 with correct content
+types, hints present in the served HTML. Throwaway probes kept out of
+the tree: `/tmp/pass4_audit.py` (control/contrast audit below).
+
+Live measurements this pass (bounded, `--max-time`): Tailwind
+`https://cdn.tailwindcss.com` → 302 to `/3.4.17`, **407,279 bytes**
+downloaded, TLS ~83 ms, total 0.34 s on this link; daily widget 200,
+2,938 bytes shell HTML, timings above; special-days widget 200, TLS
+~100 ms. The CDN JS itself was fetched and inspected in memory for
+the forced-colors check below.
+
+### Checked and restated correct (new this pass)
+
+- **Forced-colors focus (candidate investigated and refuted).** The
+  load button is the only control with `focus:outline-none`, its
+  indicator otherwise a `box-shadow` ring — which would leave no
+  visible focus if forced-colors mode stripped shadows. Evidence
+  against shipping a remedy: the served Tailwind 3.4.17 utility is
+  `.outline-none { outline: 2px solid transparent; outline-offset:
+  2px }` (read directly from the CDN JS this pass), and forced-colors
+  mode recolours `outline-color` to `Highlight`, so the button keeps
+  a 2 px system-color outline. The selects never suppress the native
+  outline. A `@media (forced-colors: active)` block would therefore
+  duplicate the platform behaviour — padding, not a fix — and was not
+  added. The durable test pins the underlying invariant (no raw
+  `outline: none` in shipped CSS) so a future edit cannot silently
+  break it.
+- **Control audit.** Exactly three native controls (month select,
+  year select, load button): both selects carry wrapping `<label>`
+  plus `for`; the button's accessible name is its text. Headings are
+  `h1, h2, h2, h2` with no skipped levels; `lang="en"`; viewport
+  allows zoom (no `user-scalable` suppression); no `tabindex`
+  anywhere (natural tab order, no traps). All three iframes carry
+  `title`s. Target heights estimate to ~42 px (8+8 padding + 24 px
+  line + borders), above the WCAG 2.2 AA 24 px minimum.
+- **Contrast recomputed independently** (WCAG luminance formula):
+  h1 gray-800 on `#f3f4f6` 13.34:1; emerald-700 span 4.98:1; subtitle
+  gray-600 6.87:1; h2 gray-700 on white 10.31:1; labels gray-600 on
+  white 7.56:1; button white on emerald-700 5.48:1 (hover emerald-800
+  7.68:1); focus ring emerald-600 3.77:1 on white and 3.42:1 on
+  `#f3f4f6` — all pass their AA thresholds, matching pass-2 values.
+  The one sub-3:1 pair remains the selects' `gray-300` border
+  (1.47:1), accepted per pass 2: it is not the sole identifier (text
+  labels plus native select rendering), and the 3.77:1 focus ring
+  carries the focus indicator. No palette change made.
+- **Reduced motion** already covers the widget hover transform and
+  the button transition (passes 1–2); no other motion exists on the
+  page. The monthly `aria-live="polite"` title (pass 2) is the only
+  live region and its update path is test-covered.
+
+### Found, not fixed (mechanism stated)
+
+- **P4-N1 — The Tailwind Play CDN script dominates load cost
+  (restates N1 with fresh numbers).** 407,279 bytes of synchronous,
+  render-blocking JS in `<head>`, plus a 302 hop
+  (`cdn.tailwindcss.com` → `/3.4.17`). Two in-envelope mitigations
+  were considered and rejected: pointing `src` straight at `/3.4.17`
+  saves one cold-load round trip (the 302 carries
+  `max-age=14400`, softening repeats) but silently freezes the
+  framework version — an owner choice, not a perf tweak; and
+  `defer` would risk a flash of unstyled content with no browser
+  available to verify (no emulator, per brief). The real fix remains
+  a compiled stylesheet / build step, outside this pass's envelope.
+  P4-1's hint is the only part of this cost addressable in-tree.
+- **Service-worker `fetch` awaits `cache.put()` before returning.**
+  Same-origin runtime bodies here are the tiny shell/manifest, so the
+  added latency is sub-millisecond to low-millisecond class — not
+  measurable waste at this page's scale. Restructuring to
+  `waitUntil` would churn pass-2-tested behaviour (the `Vary: *`
+  guard) for an immeasurable gain. Left as-is.
+- **Service-worker registration waits for `window load`** (pass-1
+  choice). Navigations are network-first, so earlier registration
+  would not speed repeat loads; it would only narrow the first
+  visit's offline-readiness window behind third-party iframe loads.
+  No user-hit defect identified. Left as-is.
+- **Precache lists both `./` and `./index.html`.** One duplicate
+  ~11 KB fetch at install time. `./` also backs the `start_url: "."`
+  resolution and the navigation fallback matches `./index.html`
+  explicitly; deleting an entry to save one install-time request
+  risks fallback semantics for negligible gain. Left as-is.
+- **Frame loading priorities are already correct.** Daily widget
+  eager (primary above-fold content — lazy would delay it), special
+  days lazy below the fold (pass 1), monthly on demand (no `src`
+  until click). No further deferral exists that does not harm the
+  primary content. The monthly frame's empty 1200 px box before
+  first load costs no network and hiding it would be a
+  layout/visibility guess. Left as-is.
+- **Restated, unchanged:** N1/P4-N1 above; N2/TN1/TN2 (widget-side
+  location inference, fixed heights with retained `scrolling="no"` —
+  clipped widget overflow is therefore not keyboard-scrollable from
+  this page, a widget-design property not fixable here without
+  guessing heights); N3 (no guessed `sandbox`/`referrerpolicy`); N5
+  (placehold.co icons); N6 (no-JS empty selects on a JS-widget page);
+  SN1 (unloaded `Inter` name); SN2 (monthly load failure undetectable
+  cross-origin).
+
+### Unverified (plainly)
+
+- **Still no browser rendering** (no emulator per instructions, and
+  no headless-browser pass): the realized preconnect saving, forced-
+  colors rendering of the transparent-outline mechanism (argued from
+  the served utility definition and the forced-colors model, not
+  observed), screen-reader behaviour, and widget fit remain
+  unverified. Timings above are this machine's `curl` numbers —
+  indicative of connection-setup cost, not a promise for any user's
+  network. Contrast ratios are computed values (WCAG formula).
